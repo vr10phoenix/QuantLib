@@ -33,6 +33,7 @@
 #include <ql/math/interpolations/backwardflatinterpolation.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
 #include <ql/math/interpolations/chebyshevinterpolation.hpp>
+#include <ql/math/interpolations/convexmonotoneinterpolation.hpp>
 #include <ql/math/interpolations/cubicinterpolation.hpp>
 #include <ql/math/interpolations/flatextrapolation.hpp>
 #include <ql/math/interpolations/forwardflatinterpolation.hpp>
@@ -3483,6 +3484,79 @@ BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {
                         << "\n    calculated: " << calculated
                         << std::scientific
                         << "\n    error:      " << std::fabs(calculated - expected));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testConvexMonotoneEdgeCases) {
+    BOOST_TEST_MESSAGE("Testing ConvexMonotone interpolation edge cases...");
+
+    const Real tol = 1.0e-12;
+
+    // 1. Concave-down positive curve with quadraticity = 0, monotonicity = 1, forcePositive = true
+    //    Previously triggered QuadraticMinHelper splitRegion_ with xRatio_ > 1, causing a
+    //    jump discontinuity and wrong primitive().
+    {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0};
+        std::vector<Real> y = {0.0, 0.01, 0.05, 0.08};
+        ConvexMonotone cm(0.0, 1.0, true);
+        Interpolation interp = cm.interpolate(x.begin(), x.end(), y.begin());
+
+        // Continuity across knot x = 2.0 and monotonicity on [1.0, 2.0]
+        QL_CHECK_SMALL(interp(2.0 - 1.0e-12) - interp(2.0), 1.0e-10);
+        Real prev = interp(1.0);
+        for (Size i = 1; i <= 20; ++i) {
+            Real xi = 1.0 + i / 20.0;
+            Real val = interp(xi);
+            BOOST_CHECK(std::isfinite(val) && val >= 0.0);
+            BOOST_CHECK(val >= prev - tol);
+            prev = val;
+        }
+
+        // Exact discrete-average preservation: integral over [x_{i-1}, x_i] == y_i * (x_i - x_{i-1})
+        Real expectedPrimitive = 0.0;
+        for (Size i = 1; i < x.size(); ++i) {
+            expectedPrimitive += y[i] * (x[i] - x[i - 1]);
+            QL_CHECK_SMALL(interp.primitive(x[i]) - expectedPrimitive, tol);
+        }
+    }
+
+    // 2. Flat-tail curve with monotonicity = 1.0 (gNext == 0 -> eta4_ == 0.0)
+    //    Previously divided 0.0 / 0.0 -> NaN at x = 1.0 for both value() and primitive().
+    for (bool forcePositive : {false, true}) {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0};
+        std::vector<Real> y = {0.0, 0.01, 0.05, 0.05};
+        ConvexMonotone cm(0.0, 1.0, forcePositive);
+        Interpolation interp = cm.interpolate(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0}) {
+            BOOST_CHECK(std::isfinite(interp(xi)));
+            BOOST_CHECK(std::isfinite(interp.primitive(xi)));
+        }
+
+        Real expectedPrimitive = 0.0;
+        for (Size i = 1; i < x.size(); ++i) {
+            expectedPrimitive += y[i] * (x[i] - x[i - 1]);
+            QL_CHECK_SMALL(interp.primitive(x[i]) - expectedPrimitive, tol);
+        }
+    }
+
+    // 3. Flat-head curve with monotonicity = 1.0 (gPrev == 0 -> eta4_ == 1.0)
+    for (bool forcePositive : {false, true}) {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0};
+        std::vector<Real> y = {0.0, 0.05, 0.05, 0.01};
+        ConvexMonotone cm(0.0, 1.0, forcePositive);
+        Interpolation interp = cm.interpolate(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0}) {
+            BOOST_CHECK(std::isfinite(interp(xi)));
+            BOOST_CHECK(std::isfinite(interp.primitive(xi)));
+        }
+
+        Real expectedPrimitive = 0.0;
+        for (Size i = 1; i < x.size(); ++i) {
+            expectedPrimitive += y[i] * (x[i] - x[i - 1]);
+            QL_CHECK_SMALL(interp.primitive(x[i]) - expectedPrimitive, tol);
+        }
     }
 }
 

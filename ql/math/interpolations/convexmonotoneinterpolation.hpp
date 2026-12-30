@@ -205,8 +205,8 @@ namespace QuantLib {
                 QL_REQUIRE(length_ >= 2,
                            "Single point provided, not supported by convex "
                            "monotone method as first point is ignored");
-                QL_REQUIRE((length_ - preExistingHelpers.size()) > 1,
-                            "Too many existing helpers have been supplied");
+                QL_REQUIRE(preExistingHelpers.size() + 1 < length_,
+                           "Too many existing helpers have been supplied");
             }
 
             void update() override;
@@ -365,8 +365,12 @@ namespace QuantLib {
             Real value(Real x) const override {
                 Real xVal = (x-xPrev_)/xScaling_;
                 if (xVal <= eta4_) {
+                    if (eta4_ == 0.0)
+                        return fAverage_ + gPrev_;
                     return(fAverage_ + A_ + (gPrev_-A_)*(eta4_-xVal)*(eta4_-xVal)/(eta4_*eta4_) );
                 } else {
+                    if (eta4_ == 1.0)
+                        return fAverage_ + gNext_;
                     return(fAverage_ + A_ + (gNext_-A_)*(xVal-eta4_)*(xVal-eta4_)/((1-eta4_)*(1-eta4_)) );
                 }
             }
@@ -375,9 +379,13 @@ namespace QuantLib {
                 Real xVal = (x-xPrev_)/xScaling_;
                 Real retVal;
                 if (xVal <= eta4_) {
+                    if (eta4_ == 0.0)
+                        return prevPrimitive_ + xScaling_ * (fAverage_ + gPrev_) * xVal;
                     retVal = prevPrimitive_ + xScaling_ * (fAverage_ + A_ + (gPrev_-A_)/(eta4_*eta4_) *
                             (eta4_*eta4_ - eta4_*xVal + 1.0/3.0*xVal*xVal)) * xVal;
                 } else {
+                    if (eta4_ == 1.0)
+                        return prevPrimitive_ + xScaling_ * (fAverage_ + (fAverage_ + gNext_) * (xVal - 1.0));
                     retVal = prevPrimitive_ + xScaling_ *(fAverage_*xVal + A_*xVal + (gPrev_-A_)*(1.0/3.0*eta4_) +
                              (gNext_-A_)/((1-eta4_)*(1-eta4_)) *
                              (1.0/3.0*xVal*xVal*xVal - eta4_*xVal*xVal + eta4_*eta4_*xVal - 1.0/3.0*eta4_*eta4_*eta4_));
@@ -425,11 +433,15 @@ namespace QuantLib {
 
                 Real xVal = (x-xPrev_)/xScaling_;
                 if (x <= x2_) {
+                    if (eta4_ == 0.0)
+                        return fAverage_ + gPrev_;
                     xVal /= xRatio_;
                     return(fAverage_ + A_ + (gPrev_-A_)*(eta4_-xVal)*(eta4_-xVal)/(eta4_*eta4_));
                 } else if (x < x3_) {
                     return 0.0;
                 } else {
+                    if (eta4_ == 1.0)
+                        return fAverage_ + gNext_;
                     xVal = 1.0 - (1.0 - xVal) / xRatio_;
                     return(fAverage_ + A_ + (gNext_-A_)*(xVal-eta4_)*(xVal-eta4_)/((1-eta4_)*(1-eta4_)) );
                 }
@@ -441,13 +453,17 @@ namespace QuantLib {
 
                 Real xVal = (x-xPrev_)/xScaling_;
                 if (x <= x2_) {
+                    if (eta4_ == 0.0)
+                        return prevPrimitive_ + xScaling_ * (fAverage_ + gPrev_) * xVal;
                     xVal /= xRatio_;
                     return( prevPrimitive_ + xScaling_*xRatio_*(fAverage_ + A_ + (gPrev_-A_)/(eta4_*eta4_) *
                             (eta4_*eta4_ - eta4_*xVal + 1.0/3.0*xVal*xVal)) * xVal );
                 } else if (x <= x3_) {
-                    return( prevPrimitive_ + xScaling_*xRatio_*(fAverage_*eta4_ + A_*eta4_ + (gPrev_-A_)/(eta4_*eta4_) *
-                            (1.0/3.0*eta4_*eta4_*eta4_)) );
+                    return( prevPrimitive_ + xScaling_*xRatio_*(fAverage_*eta4_ + A_*eta4_ +
+                            (eta4_ == 0.0 ? 0.0 : (gPrev_-A_)/(eta4_*eta4_) * (1.0/3.0*eta4_*eta4_*eta4_))) );
                 } else {
+                    if (eta4_ == 1.0)
+                        return prevPrimitive_ + xScaling_ * xRatio_ * (fAverage_ + (fAverage_ + gNext_) * ((1.0 - (1.0 - xVal) / xRatio_) - 1.0));
                     xVal = 1.0 - (1.0-xVal)/xRatio_;
                     return( prevPrimitive_ + xScaling_*xRatio_*(fAverage_*xVal + A_*xVal + (gPrev_-A_)*(1.0/3.0*eta4_) +
                             (gNext_-A_) / ((1.0-eta4_)*(1.0-eta4_)) *
@@ -521,7 +537,7 @@ namespace QuantLib {
                 c_ = fPrev_;
                 Real d = b_*b_-4*a_*c_;
                 xScaling_ = x4_-x1_;
-                if (d > 0) {
+                if (a_ > 0.0 && b_ < 0.0 && -b_ < 2.0 * a_ && d > 0.0 && fAverage_ > 0.0) {
                     Real aAv = 36;
                     Real bAv = -24*(fPrev_+fNext_);
                     Real cAv = 4*(fPrev_*fPrev_ + fPrev_*fNext_ + fNext_*fNext_);
